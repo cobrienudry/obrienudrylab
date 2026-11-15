@@ -94,22 +94,31 @@
       ${LEGEND("finished", "in progress", "not started")}`;
   }
 
-  /* ---------- aid speech: needs the key this browser stored when the RA opened the tool ---------- */
+  /* ---------- aid speech: public counts (action=progress), else the key this browser stored when the RA opened the tool ---------- */
   const SPEECH_TASKS = { all: "All categories", pain: "Pain", autonomy: "Autonomy", technocratic: "Technocratic", security: "Security", accommodation: "Accommodation", praise: "Praise", topic: "Topic", speaker: "Speaker", venue: "Venue" };
   async function speech() {
     const el = $("p-speech");
-    let key = ""; try { key = JSON.parse(store("aidspeech:key") || '""'); } catch (e) {}
-    if (!key) { el.innerHTML = `<span class="note">Progress appears here once you've opened the speech coding site with your link on this computer.</span>`; return; }
+    // public counts-only action first; fall back to the key this browser stored (older backend deployments)
+    let tasks = null;
+    try { const r = await (await fetch(SPEECH_URL + "?action=progress")).json(); if (r.ok) tasks = r.tasks; } catch (e) {}
+    if (!tasks) {
+      let key = ""; try { key = JSON.parse(store("aidspeech:key") || '""'); } catch (e) {}
+      if (!key) { el.innerHTML = `<span class="note">Progress appears here once you've opened the speech coding site with your link on this computer.</span>`; return; }
+      try {
+        const r = await (await fetch(SPEECH_URL + "?action=state&k=" + encodeURIComponent(key))).json();
+        if (!r.ok) throw new Error(r.error);
+        const by = {};
+        for (const c of r.claims) {
+          const i = c.item.lastIndexOf("-"), art = c.item.slice(0, i), task = c.item.slice(i + 1);
+          const t = by[task] = by[task] || { done: new Set(), doing: new Set() };
+          (c.done ? t.done : t.doing).add(art);
+        }
+        tasks = {};
+        for (const [t, v] of Object.entries(by)) { v.doing.forEach(a => v.done.has(a) && v.doing.delete(a)); tasks[t] = [v.done.size, v.doing.size]; }
+      } catch (e) { el.innerHTML = `<span class="note">Couldn't load progress from the speech coding sheet.</span>`; return; }
+    }
     try {
-      const r = await (await fetch(SPEECH_URL + "?action=state&k=" + encodeURIComponent(key))).json();
-      if (!r.ok) throw new Error(r.error);
-      const by = {};
-      for (const c of r.claims) {
-        const i = c.item.lastIndexOf("-"), art = c.item.slice(0, i), task = c.item.slice(i + 1);
-        const t = by[task] = by[task] || { done: new Set(), doing: new Set() };
-        (c.done ? t.done : t.doing).add(art);
-      }
-      const list = Object.entries(by).map(([t, v]) => { v.doing.forEach(a => v.done.has(a) && v.doing.delete(a)); return [t, v.done.size, v.doing.size]; })
+      const list = Object.entries(tasks).map(([t, [d, g]]) => [t, d, g])
         .sort((a, b) => (a[0] === "all" ? -1 : b[0] === "all" ? 1 : b[1] - a[1]));
       if (!list.length) { el.innerHTML = `<div class="head"><span class="big">0</span><span class="of">articles coded so far</span>${stamp()}</div>`; return; }
       const top = list[0];
