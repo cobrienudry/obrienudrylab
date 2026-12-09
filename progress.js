@@ -3,6 +3,8 @@
   const CO_URL = "https://script.google.com/macros/s/AKfycbzNE8Nb7t8JB-s23NSyTT-_fzRc4pabIYIj3gLwEGdrALfosxLmDWIQdOf4eXcI8kZ4AQ/exec";
   const SPEECH_URL = "https://script.google.com/macros/s/AKfycbw2uaEKcFt-MtfCu4DjgND0d4IYakn0hvM3b2mpQvaCEnBL2YFGxLYf9DHObme1LytsLQ/exec";
   const SPEECH_ARTICLES = 7097; // rows in aid-withdrawal-speech/data/index.json
+  const IATI_URL = "https://script.google.com/macros/s/AKfycbxIC3Xv15l_TY1fkexkX1z8JFnr2t-iNhXDIIlyp4aEGWzLJaBK_tyaWnxpD9Ja-00u/exec";
+  const IATI_PROJECTS = 900;    // rows in iati-project-coding/data/index.json
   const GAL_CSV = "https://docs.google.com/spreadsheets/d/11vAGY9uD7NqhG_wHbeO_yZICsvu8kDnTGoFza4HD_cE/gviz/tq?tqx=out:csv&gid=1164238963";
 
   const $ = id => document.getElementById(id);
@@ -128,5 +130,21 @@
     } catch (e) { el.innerHTML = `<span class="note">Couldn't load progress from the speech coding sheet.</span>`; }
   }
 
-  galamsey(); offsets(); speech();
+  /* ---------- IATI project coding: public counts (action=progress) ---------- */
+  const IATI_TASKS = { full: "Full coding", screen: "Quick screen" };
+  async function iati() {
+    const el = $("p-iati");
+    try {
+      const r = await (await fetch(IATI_URL + "?action=progress")).json();
+      if (!r.ok) throw new Error(r.error);
+      const list = Object.entries(r.tasks).map(([t, [d, g]]) => [t, d, g]).sort((a, b) => (a[0] === "full" ? -1 : b[0] === "full" ? 1 : b[1] - a[1]));
+      if (!list.length) { el.innerHTML = `<div class="head"><span class="big">0</span><span class="of">of ${fmt(IATI_PROJECTS)} projects coded so far</span>${stamp()}</div>`; return; }
+      const top = list[0];
+      el.innerHTML = `<div class="head"><span class="big">${fmt(top[1])}</span><span class="of">of ${fmt(IATI_PROJECTS)} projects coded on <b>${esc(IATI_TASKS[top[0]] || top[0])}</b> (${pct(top[1], IATI_PROJECTS)})</span>${stamp()}</div>
+        <div class="rows">${list.map(([t, d, g]) => { const name = IATI_TASKS[t] || t; return `<span class="lab">${esc(name)}</span>${bar([d, g, Math.max(0, IATI_PROJECTS - d - g)], [`<b>${esc(name)}</b><br>${fmt(d)} projects coded (${pct(d, IATI_PROJECTS)})`, `<b>${esc(name)}</b><br>${fmt(g)} being coded now`, `<b>${esc(name)}</b><br>${fmt(IATI_PROJECTS - d - g)} not started`])}<span class="num">${fmt(d)}</span>`; }).join("")}</div>
+        ${LEGEND("coded", "being coded", "not started")}`;
+    } catch (e) { el.innerHTML = `<span class="note">Couldn't load progress from the IATI coding sheet.</span>`; }
+  }
+
+  galamsey(); offsets(); speech(); iati();
 })();
